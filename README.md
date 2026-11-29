@@ -16,7 +16,7 @@ Runnable examples for automating [General Validation](https://generalvalidation.
 | [`auth/`](./auth/) | Microsoft Entra workload identity setup and app role assignment (`GV.APIReader`, `GV.APIContributor`, `GV.APIOwner`) |
 | [`python/`](./python/) | Zero-dependency Python 3.10+ client and CLI scripts (`check_access.py`, `run_validation.py`) with optional `azure-identity` support and unit tests |
 | [`powershell/`](./powershell/) | PowerShell 7+ scripts (`Check-Access.ps1`, `Invoke-ValidationRun.ps1`) for Entra auth, preparing Runs, starting Fabric pipelines, and polling verdicts |
-| [`ci/github-actions/`](./ci/github-actions/) | Self-contained GitHub Actions workflow using OIDC Workload Identity Federation (`azure/login@v2`) — no client secrets |
+| [`ci/github-actions/`](./ci/github-actions/) | Self-contained GitHub Actions workflow using OIDC Workload Identity Federation (`azure/login`) — no client secrets |
 | [`ci/azure-devops/`](./ci/azure-devops/) | Self-contained Azure Pipelines YAML using `AzureCLI@2` Workload Identity Federation |
 | [`codegen/`](./codegen/) | One-liners to generate typed TypeScript, Python, and C# clients directly from `https://docs.generalvalidation.com/api/openapi.json` |
 
