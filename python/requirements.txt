@@ -1,0 +1,4 @@
+# Optional: enables DefaultAzureCredential (Managed Identity, Workload Identity, az login).
+# The scripts run on Python 3.10+ stdlib alone when using GV_ACCESS_TOKEN/FABRIC_ACCESS_TOKEN
+# or AZURE_TENANT_ID/AZURE_CLIENT_ID/AZURE_CLIENT_SECRET.
+azure-identity>=1.17.0

@@ -1,0 +1,9 @@
+[project]
+name = "general-validation-api-examples"
+version = "0.1.0"
+description = "Runnable Python examples for the General Validation v1 REST API"
+requires-python = ">=3.10"
+dependencies = []
+
+[project.optional-dependencies]
+azure = ["azure-identity>=1.17.0"]

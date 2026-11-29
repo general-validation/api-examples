@@ -1,0 +1,137 @@
+trigger: none
+
+parameters:
+  - name: azureServiceConnection
+    displayName: Azure Resource Manager service connection (Workload Identity Federation)
+    type: string
+  - name: pairId
+    displayName: General Validation Table Pair UUID
+    type: string
+
+pool:
+  vmImage: ubuntu-latest
+
+jobs:
+  - job: ValidateFabric
+    displayName: Run General Validation check in Fabric
+    timeoutInMinutes: 35
+    steps:
+      - task: AzureCLI@2
+        displayName: Prepare, trigger, and wait for validation Run
+        inputs:
+          azureSubscription: ${{ parameters.azureServiceConnection }}
+          scriptType: bash
+          scriptLocation: inlineScript
+          inlineScript: |
+            set -euo pipefail
+            set +x
+
+            PAIR_ID="${{ parameters.pairId }}"
+            GV_API_BASE_URL="https://api.generalvalidation.com"
+            FABRIC_API_BASE_URL="https://api.fabric.microsoft.com"
+            POLL_INTERVAL_SECONDS=10
+            TIMEOUT_SECONDS=1800
+
+            if [[ -z "${PAIR_ID}" ]]; then
+              echo "##vso[task.logissue type=error]Parameter pairId is required."
+              exit 2
+            fi
+
+            GV_ACCESS_TOKEN="$(az account get-access-token \
+              --resource "api://78d5d8af-9dd6-49dd-b06c-38c3a3c707af" \
+              --query accessToken -o tsv)"
+            FABRIC_ACCESS_TOKEN="$(az account get-access-token \
+              --resource "https://api.fabric.microsoft.com" \
+              --query accessToken -o tsv)"
+
+            RUN_ID="$(uuidgen | tr '[:upper:]' '[:lower:]')"
+            HEADERS_FILE="$(mktemp)"
+            trap 'rm -f "${HEADERS_FILE}"' EXIT
+
+            # 1. Prepare the Run
+            PREPARE_BODY="$(jq -n --arg id "${RUN_ID}" --arg pair_id "${PAIR_ID}" '{id: $id, pair_id: $pair_id}')"
+            PREPARED="$(curl --silent --show-error --fail-with-body \
+              --request POST \
+              --header "Authorization: Bearer ${GV_ACCESS_TOKEN}" \
+              --header "Content-Type: application/json" \
+              --data "${PREPARE_BODY}" \
+              "${GV_API_BASE_URL}/api/v1/fabric/runs")"
+
+            REPORT_TOKEN="$(jq -r '.report.token // empty' <<< "${PREPARED}")"
+            if [[ -z "${REPORT_TOKEN}" ]]; then
+              echo "##vso[task.logissue type=error]Prepared Run response did not include report.token."
+              exit 2
+            fi
+
+            WORKSPACE_ID="$(jq -r '.settings.workspace_id' <<< "${PREPARED}")"
+            PIPELINE_ID="$(jq -r '.settings.pipeline_id' <<< "${PREPARED}")"
+            PAYLOAD_BASE64="$(jq -r '.payload_base64' <<< "${PREPARED}")"
+            CHARGE="$(jq -r '.charge' <<< "${PREPARED}")"
+            echo "Prepared Run ${RUN_ID} for Table Pair ${PAIR_ID} (charge=${CHARGE})."
+
+            # 2. Start the validation pipeline in Fabric
+            FABRIC_BODY="$(jq -n \
+              --arg payload "${PAYLOAD_BASE64}" \
+              --arg run_id "${RUN_ID}" \
+              --arg report_token "${REPORT_TOKEN}" \
+              '{executionData: {parameters: {mode: "run", payload_base64: $payload, run_id: $run_id, report_token: $report_token}}}')"
+
+            curl --silent --show-error --fail-with-body \
+              --dump-header "${HEADERS_FILE}" \
+              --output /dev/null \
+              --request POST \
+              --header "Authorization: Bearer ${FABRIC_ACCESS_TOKEN}" \
+              --header "Content-Type: application/json" \
+              --data "${FABRIC_BODY}" \
+              "${FABRIC_API_BASE_URL}/v1/workspaces/${WORKSPACE_ID}/items/${PIPELINE_ID}/jobs/instances?jobType=Pipeline"
+
+            LOCATION="$(awk 'BEGIN{IGNORECASE=1} /^location:/ {print $2; exit}' "${HEADERS_FILE}" | tr -d '\r')"
+            JOB_ID="${LOCATION%%\?*}"
+            JOB_ID="${JOB_ID%/}"
+            JOB_ID="${JOB_ID##*/}"
+            if [[ -z "${JOB_ID}" ]]; then
+              echo "##vso[task.logissue type=error]Could not extract Fabric job_id from Location header."
+              exit 2
+            fi
+            echo "Started Fabric validation pipeline (job_id=${JOB_ID})."
+
+            # 3. Record the Fabric job ID
+            SUBMIT_BODY="$(jq -n --arg job_id "${JOB_ID}" '{job_id: $job_id}')"
+            curl --silent --show-error --fail-with-body \
+              --output /dev/null \
+              --request POST \
+              --header "Authorization: Bearer ${GV_ACCESS_TOKEN}" \
+              --header "Content-Type: application/json" \
+              --data "${SUBMIT_BODY}" \
+              "${GV_API_BASE_URL}/api/v1/fabric/runs/${RUN_ID}/submission"
+            echo "Recorded Fabric job submission for Run ${RUN_ID}."
+
+            # 4. Poll until terminal status
+            DEADLINE=$(( $(date +%s) + TIMEOUT_SECONDS ))
+            while true; do
+              RUN_JSON="$(curl --silent --show-error --fail-with-body \
+                --header "Authorization: Bearer ${GV_ACCESS_TOKEN}" \
+                "${GV_API_BASE_URL}/api/v1/fabric/runs/${RUN_ID}")"
+              STATUS="$(jq -r '.status' <<< "${RUN_JSON}")"
+
+              if [[ "${STATUS}" == "passed" || "${STATUS}" == "failed" || "${STATUS}" == "error" ]]; then
+                echo "Run ${RUN_ID} finished with status=${STATUS}."
+                jq -r '.result.results[]? | "  - [\(.status)] \(.function) reason=\(.reason_code) compared=\(.compared_count // "n/a") mismatches=\(.mismatch_count // "n/a") (test_id=\(.test_id))"' <<< "${RUN_JSON}"
+                if [[ "${STATUS}" == "passed" ]]; then
+                  exit 0
+                fi
+                if [[ "${STATUS}" == "failed" ]]; then
+                  echo "##vso[task.logissue type=error]General Validation Run ${RUN_ID} failed."
+                  exit 1
+                fi
+                ERROR_CODE="$(jq -r '.error_code // "unknown"' <<< "${RUN_JSON}")"
+                echo "##vso[task.logissue type=error]General Validation Run ${RUN_ID} ended in error (${ERROR_CODE})."
+                exit 2
+              fi
+
+              if (( $(date +%s) >= DEADLINE )); then
+                echo "##vso[task.logissue type=error]Timed out waiting for Run ${RUN_ID} (last status=${STATUS})."
+                exit 2
+              fi
+              sleep "${POLL_INTERVAL_SECONDS}"
+            done
