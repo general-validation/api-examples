@@ -45,7 +45,7 @@ Exit codes:
 
 ### 3. Run validation with inline source/target tables and a test set
 
-Create a JSON request file (matching `POST /api/v1/fabric/runs` in the [API reference](https://docs.generalvalidation.com/api/reference)):
+Create a JSON request file (matching `POST /api/v1/fabric/runs` in the [run validation guide](https://docs.generalvalidation.com/api/run-validation)):
 
 ```json
 {
