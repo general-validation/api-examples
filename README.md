@@ -2,8 +2,10 @@
 
 Runnable examples for automating [General Validation](https://generalvalidation.com) source-to-target reconciliation in Microsoft Fabric using the public v1 REST API and Microsoft Entra workload identities.
 
-- **API documentation:** https://docs.generalvalidation.com/api-and-automation
-- **Endpoint reference:** https://docs.generalvalidation.com/api/reference
+- **API documentation:** https://docs.generalvalidation.com/api/overview
+- **Author Table Pairs and Tests:** https://docs.generalvalidation.com/api/author-tests
+- **Run validation from code:** https://docs.generalvalidation.com/api/run-validation
+- **Connect an AI agent (MCP):** https://docs.generalvalidation.com/validate-data/connect-your-agent
 - **Canonical OpenAPI specification (3.1):** https://docs.generalvalidation.com/api/openapi.json
 - **API base URL:** `https://api.generalvalidation.com`
 
@@ -33,6 +35,11 @@ General Validation uses Microsoft Entra bearer tokens and does not issue API key
 | Fabric REST API resource (to start Runs) | `https://api.fabric.microsoft.com` |
 
 See [`auth/README.md`](./auth/README.md) and the [API authentication docs](https://docs.generalvalidation.com/api/authentication) for setup instructions.
+
+## Interactive authoring with the MCP server vs. API automation
+
+- **Interactive agent authoring (MCP server):** Connect coding agents to General Validation's metadata-only MCP server (https://docs.generalvalidation.com/validate-data/connect-your-agent) to discover Fabric Tables, create and edit Table Pairs and eighteen deterministic Tests, and read Run verdicts. No customer table rows or exact aggregate values reach the AI model provider, and agents cannot delete Table Pairs or Tests, change test sets, or start Runs over MCP.
+- **Unattended CI and pipeline execution (this repository):** Use the Python, PowerShell, GitHub Actions, and Azure Pipelines examples below with Microsoft Entra workload identities to prepare Runs, invoke your Fabric validation pipeline, and poll verdicts automatically.
 
 ## How a validation Run works via API
 
@@ -65,7 +72,7 @@ See [`codegen/README.md`](./codegen/README.md) for Python, OpenAPI Generator, an
 
 Exact table values and mismatched rows remain in your Results Lakehouse in OneLake. The API returns only configuration, Run status, and Result metadata (verdicts, compared/mismatch counts, and reason codes).
 
-- Security architecture: https://docs.generalvalidation.com/security-and-data-boundary
+- Security architecture: https://docs.generalvalidation.com/administration/security
 - Report a security issue: security@generalvalidation.com
 
 ## License
